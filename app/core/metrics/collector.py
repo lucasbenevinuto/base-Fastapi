@@ -42,9 +42,24 @@ class MetricsCollector:
         self.error_counters = defaultdict(int)
         self._start_time = time.time()
         self._active_requests = 0
-        
-        # Start system metrics collection
-        asyncio.create_task(self._collect_system_metrics())
+        self._metrics_task: Optional[asyncio.Task] = None
+
+    def start(self):
+        """Start the metrics collection task"""
+        if self._metrics_task is None:
+            self._metrics_task = asyncio.create_task(self._collect_system_metrics())
+            logger.info("Metrics collection started")
+
+    async def stop(self):
+        """Stop the metrics collection task"""
+        if self._metrics_task is not None:
+            self._metrics_task.cancel()
+            try:
+                await self._metrics_task
+            except asyncio.CancelledError:
+                pass
+            self._metrics_task = None
+            logger.info("Metrics collection stopped")
 
     def record_request(
         self,

@@ -1,4 +1,7 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from scalar_fastapi import get_scalar_api_reference
 from app.api.v1.users import router as users_router
 from app.core.config import settings
 from app.core.middleware import setup_middleware
@@ -9,11 +12,21 @@ from app.core.metrics.collector import metrics_collector
 
 setup_logging()
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Manage application lifespan events"""
+    # Startup
+    metrics_collector.start()
+    yield
+    # Shutdown
+    await metrics_collector.stop()
+
 app = FastAPI(
     title=settings.project_name,
     description="API assíncrona para sistema imobiliário",
     version=settings.version,
-    debug=settings.debug
+    debug=settings.debug,
+    lifespan=lifespan
 )
 
 setup_middleware(app)
@@ -37,11 +50,18 @@ async def detailed_health_check():
 async def get_metrics():
     return metrics_collector.get_comprehensive_metrics()
 
+@app.get("/scalar", response_class=HTMLResponse, include_in_schema=False)
+async def scalar_html():
+    return get_scalar_api_reference(
+        openapi_url=app.openapi_url,
+        title=app.title,
+    )
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
-        port=8000,
+        port=8007,
         reload=settings.debug
     )
