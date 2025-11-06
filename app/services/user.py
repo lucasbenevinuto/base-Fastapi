@@ -1,106 +1,125 @@
 from typing import Optional, List, Dict, Any
+from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 
 from app.models.user import User
-from app.schemas.user import UserCreate, UserUpdate
+from app.schemas.user import UserProfileUpdate
 from app.repositories.user import UserRepository
 from app.services.base import BaseService
 from app.core.logging import get_logger
+from pydantic import BaseModel
 
 logger = get_logger(__name__)
 
 
-class UserService(BaseService[User, UserCreate, UserUpdate, UserRepository]):
+class UserService(BaseService[User, BaseModel, UserProfileUpdate, UserRepository]):
     def __init__(self):
         super().__init__(UserRepository())
 
-    async def create_user(self, db: AsyncSession, user_data: UserCreate, request_id: Optional[str] = None) -> User:
-        # Business logic: Check if email already exists
-        existing_user = await self.repository.get_by_email(db, user_data.email)
+    async def create_user_profile(
+        self,
+        db: AsyncSession,
+        auth_user_id: UUID,
+        name: str,
+        email: str,
+        phone: Optional[str] = None,
+        avatar_url: Optional[str] = None,
+        **kwargs
+    ) -> User:
+        """
+        Cria perfil de usuário após registro no Supabase Auth
+
+        Args:
+            db: Sessão do banco de dados
+            auth_user_id: UUID do usuário no Supabase Auth
+            name: Nome do usuário
+            email: Email do usuário
+            phone: Telefone (opcional)
+            avatar_url: URL do avatar (opcional)
+
+        Returns:
+            User criado
+        """
+        logger.info(
+            f"Creating user profile for Supabase Auth ID: {auth_user_id}",
+            extra={"auth_user_id": str(auth_user_id), "email": email}
+        )
+
+        # Verifica se já existe perfil para este auth_user_id
+        existing_user = await self.repository.get_by_auth_id(db, auth_user_id)
         if existing_user:
             logger.warning(
-                "Attempt to create user with existing email",
-                extra={
-                    "request_id": request_id,
-                    "email": user_data.email,
-                    "action": "user_creation_failed",
-                    "reason": "email_already_exists"
-                }
+                f"User profile already exists for auth_user_id: {auth_user_id}",
+                extra={"existing_user_id": str(existing_user.id)}
             )
-            raise HTTPException(status_code=400, detail="Email already registered")
-        
-        user = await self.create(db, user_data)
-        
-        logger.info(
-            "User created successfully",
-            extra={
-                "request_id": request_id,
-                "user_id": user.id,
-                "user_email": user.email,
-                "action": "user_created",
-                "business_context": "user_registration"
-            }
+            raise HTTPException(status_code=400, detail="User profile already exists")
+
+        # Cria o perfil
+        user = await self.repository.create_profile(
+            db=db,
+            auth_user_id=auth_user_id,
+            name=name,
+            email=email,
+            phone=phone,
+            avatar_url=avatar_url,
+            **kwargs
         )
-        
+
+        logger.info(
+            f"User profile created successfully: {user.id}",
+            extra={"user_id": str(user.id), "email": user.email}
+        )
+
         return user
 
-    async def update_user(
-        self, 
-        db: AsyncSession, 
-        user_id: int, 
-        user_data: UserUpdate,
+    async def get_by_auth_id(self, db: AsyncSession, auth_user_id: UUID) -> Optional[User]:
+        """Busca usuário pelo UUID do Supabase Auth"""
+        user = await self.repository.get_by_auth_id(db, auth_user_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="User profile not found")
+        return user
+
+    async def update_user_profile(
+        self,
+        db: AsyncSession,
+        auth_user_id: UUID,
+        profile_data: UserProfileUpdate,
         request_id: Optional[str] = None
     ) -> User:
-        # Business logic: Check if new email already exists (if email is being updated)
-        if user_data.email:
-            existing_user = await self.repository.get_by_email(db, user_data.email)
-            if existing_user and existing_user.id != user_id:
-                logger.warning(
-                    "Attempt to update user with existing email",
-                    extra={
-                        "request_id": request_id,
-                        "user_id": user_id,
-                        "email": user_data.email,
-                        "action": "user_update_failed",
-                        "reason": "email_already_exists"
-                    }
-                )
-                raise HTTPException(status_code=400, detail="Email already registered")
-        
-        user = await self.update(db, user_id, user_data)
-        
-        logger.info(
-            "User updated successfully",
-            extra={
-                "request_id": request_id,
-                "user_id": user.id,
-                "user_email": user.email,
-                "action": "user_updated",
-                "business_context": "user_profile_update"
-            }
-        )
-        
-        return user
+        """
+        Atualiza perfil do usuário autenticado
 
-    async def delete_user(self, db: AsyncSession, user_id: int, request_id: Optional[str] = None) -> Dict[str, str]:
-        # Business logic: Log user deletion for audit purposes
-        user = await self.get(db, user_id)  # This will raise 404 if not found
-        
-        result = await self.delete(db, user_id)
-        
+        Args:
+            db: Sessão do banco de dados
+            auth_user_id: UUID do usuário autenticado
+            profile_data: Dados para atualizar
+            request_id: ID da requisição para logging
+
+        Returns:
+            User atualizado
+        """
+        user = await self.get_by_auth_id(db, auth_user_id)
+
+        # Atualiza apenas os campos fornecidos
+        update_data = profile_data.model_dump(exclude_unset=True)
+
+        for field, value in update_data.items():
+            setattr(user, field, value)
+
+        await db.flush()
+        await db.refresh(user)
+
         logger.info(
-            "User deleted successfully",
+            "User profile updated successfully",
             extra={
                 "request_id": request_id,
-                "user_id": user_id,
-                "user_email": user.email,
-                "action": "user_deleted",
-                "business_context": "user_account_removal"
+                "user_id": str(user.id),
+                "updated_fields": list(update_data.keys())
             }
         )
-        
-        return result
+
+        return user
 
     async def get_active_users(
         self, 
@@ -123,9 +142,9 @@ class UserService(BaseService[User, UserCreate, UserUpdate, UserRepository]):
         return await self.repository.search_by_name(db, name.strip(), skip, limit)
 
     async def deactivate_user(
-        self, 
-        db: AsyncSession, 
-        user_id: int,
+        self,
+        db: AsyncSession,
+        user_id: UUID,  # Corrigido: UUID em vez de int
         request_id: Optional[str] = None
     ) -> User:
         user = await self.repository.deactivate_user(db, user_id)

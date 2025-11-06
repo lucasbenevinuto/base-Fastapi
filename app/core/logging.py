@@ -38,6 +38,10 @@ def setup_logging():
     sqlalchemy_logger = logging.getLogger("sqlalchemy.engine")
     sqlalchemy_logger.setLevel(logging.WARNING if not settings.debug else logging.INFO)
 
+    # Silenciar watchfiles DEBUG logs (causa loop com file logging)
+    watchfiles_logger = logging.getLogger("watchfiles")
+    watchfiles_logger.setLevel(logging.WARNING)
+
 
 def get_logger(name: str):
     return logging.getLogger(name)

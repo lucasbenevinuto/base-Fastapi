@@ -10,7 +10,13 @@ class Settings(BaseSettings):
     database_user: str = "user"
     database_password: str = "password"
     database_name: str = "imobiliaria_db"
-    
+
+    # Supabase settings
+    supabase_url: Optional[str] = None
+    supabase_key: Optional[str] = None
+    supabase_service_role_key: Optional[str] = None
+    supabase_jwt_secret: Optional[str] = None
+
     # Application settings
     debug: bool = True
     environment: str = "development"

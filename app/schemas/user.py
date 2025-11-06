@@ -1,48 +1,57 @@
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Dict, Any
+from uuid import UUID
 
 from app.validators.common import UserValidators
 
 
 class UserBase(BaseModel):
+    """Base schema para dados do perfil do usuário (sem autenticação)"""
     name: str = Field(..., min_length=2, max_length=100, description="User's full name")
-    email: EmailStr = Field(..., description="User's email address")
-    is_active: bool = Field(default=True, description="Whether the user is active")
 
     @field_validator('name')
     @classmethod
     def validate_name(cls, v):
         return UserValidators.validate_user_name(v)
 
-    @field_validator('email')
-    @classmethod
-    def validate_email_domain(cls, v):
-        return UserValidators.validate_user_email(str(v))
+
+class UserProfileCreate(UserBase):
+    """Schema para criar perfil adicional após registro no Supabase"""
+    phone: Optional[str] = Field(None, max_length=20, description="Phone number")
+    avatar_url: Optional[str] = Field(None, max_length=500, description="Avatar URL")
+    bio: Optional[str] = Field(None, max_length=500, description="User bio")
 
 
-class UserCreate(UserBase):
-    pass
-
-
-class UserUpdate(BaseModel):
+class UserProfileUpdate(BaseModel):
+    """Schema para atualizar perfil do usuário"""
     name: Optional[str] = Field(None, min_length=2, max_length=100, description="User's full name")
-    email: Optional[EmailStr] = Field(None, description="User's email address")
-    is_active: Optional[bool] = Field(None, description="Whether the user is active")
+    phone: Optional[str] = Field(None, max_length=20, description="Phone number")
+    avatar_url: Optional[str] = Field(None, max_length=500, description="Avatar URL")
+    bio: Optional[str] = Field(None, max_length=500, description="User bio")
+    preferences: Optional[Dict[str, Any]] = Field(None, description="User preferences")
 
     @field_validator('name')
     @classmethod
     def validate_name(cls, v):
-        return UserValidators.validate_user_name(v)
-
-    @field_validator('email')
-    @classmethod
-    def validate_email_domain(cls, v):
-        return UserValidators.validate_user_email(str(v) if v else None)
+        if v is not None:
+            return UserValidators.validate_user_name(v)
+        return v
 
 
-class UserResponse(UserBase):
-    id: int
+class UserResponse(BaseModel):
+    """Schema de resposta com dados completos do usuário"""
+    id: UUID
+    name: str
+    email: Optional[str]
+    phone: Optional[str]
+    avatar_url: Optional[str]
+    bio: Optional[str]
+    role: str
+    is_active: bool
+    is_premium: bool
+    preferences: Optional[Dict[str, Any]]
+    user_metadata: Optional[Dict[str, Any]]
     created_at: datetime
     updated_at: datetime
 
